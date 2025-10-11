@@ -195,4 +195,6 @@ If you use these scripts or derived products in publications, please cite:
 ## 🧑‍💻 Author
 
 **Vinícius Mesquita**  
-Data & Environmental Analysis using Google Earth Engine
+- Research Assistant at Remote Sensing and GIS Lab - LAPIG/UFG/Brazil
+- Google Developer Expert - Earth Engine
+- PhD Candidate in Environmental Science at Universidade Federal de Goiás - UFG/Brazil
