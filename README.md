@@ -1,6 +1,8 @@
-# 🌧️ Precipitation Feature Space and Climatic Zone Analysis
+# Geographic Zoning Based on Long-Term Precipitation Metrics 🌦️
 
-This repository contains a set of Google Earth Engine (GEE) scripts to process precipitation data, perform Principal Component Analysis (PCA), and classify Brazil into climatic (edaphoclimatic) zones using K-Means clustering.
+This repository contains a workflow implemented in **Google Earth Engine (GEE) JavaScript** for performing **geographic zoning (clustering)** over **Brazil** using long-term precipitation data. This process is a common approach in eco-climatic or edaphic (soil-related) zone mapping, where large-scale spatial units are defined by their underlying climatic drivers.
+
+The workflow uses the **NASA GPM IMERG V7 monthly precipitation** product as its input.
 
 **Workflow**
 1. Generate precipitation feature space  
