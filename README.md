@@ -1,84 +1,196 @@
-# Geographic Zoning Based on Long-Term Precipitation Metrics 🌦️
+# 🌧️ Precipitation Feature Space and Climatic Zone Analysis (Google Earth Engine)
 
-This repository contains a workflow implemented in **Google Earth Engine (GEE) JavaScript** for performing **geographic zoning (clustering)** over **Brazil** using long-term precipitation data. This process is a common approach in eco-climatic or edaphic (soil-related) zone mapping, where large-scale spatial units are defined by their underlying climatic drivers.
+This repository contains a set of Google Earth Engine (GEE) scripts to process precipitation data, perform Principal Component Analysis (PCA), and classify Brazil into climatic (edaphoclimatic) zones using K-Means clustering.
 
-The workflow uses the **NASA GPM IMERG V7 monthly precipitation** product as its input.
-
----
-
-## 📂 Project Structure
-
-The project is executed in three sequential steps, with each script building upon the output of the previous one.
-
-| File Name | Description | Output/Next Step |
-| :--- | :--- | :--- |
-| `1_generate_precipitation_featurespace.js` | **Feature Generation**: Calculates long-term monthly **mean** and **standard deviation** from precipitation rate ($\text{mm/hr}$) to total monthly precipitation ($\text{mm/month}$), creating a multi-band "featurespace" image. | Exported GEE Asset: `precipitation_metrics_edafoZones_br_v3` (Multi-band image) |
-| `2_pca_over_precipitation_featurespace.js` | **Dimensionality Reduction**: Applies **Principal Component Analysis (PCA)** to the 27-band featurespace to decorrelate the data and select the most significant components (e.g., 95% or 99% of variance). | Exported GEE Asset: `PCA_edafoZones_precip_27bands_br_v2` (PCA image) |
-| `3_pca_kmeans_cluster_analysis.js` | **Clustering & Smoothing**: Performs **K-Means clustering** on the PCA bands to define 14 geographic zones and applies a post-processing **focal mode filter** for spatial smoothing. | Exported Drive Files (TIF): Raw and smoothed cluster maps for both 95% and 99% variance PC sets. |
+**Workflow**
+1. Generate precipitation feature space  
+2. Perform PCA on precipitation metrics  
+3. Cluster the PCA results into edaphoclimatic zones
 
 ---
 
-## 1. `1_generate_precipitation_featurespace.js`
+## 🧭 Overview of Scripts
 
-This script prepares the necessary input data, which consists of long-term precipitation statistics for each month, serving as the **feature space** for the zoning analysis.
+### 1️⃣ `1_generate_precipitation_featurespace.js`
 
-### Key Operations
+**Purpose**  
+Generates long-term precipitation statistics (monthly mean, monthly standard deviation, percentiles, seasonality) using NASA’s GPM IMERG monthly product.
 
-1.  **Unit Conversion and Leap Year Correction**:
-    * A key function, `cal_preciptation`, converts the GPM input from precipitation rate ($\text{mm/hr}$) to total monthly precipitation ($\text{mm/month}$).
-    * The conversion factor (hours in a month) is dynamically calculated, including a check for **leap years** to correctly handle February's 29-day total.
+**Key Steps**
+- Load **NASA/GPM_L3/IMERG_MONTHLY_V07** (precipitation rate in mm/hr).
+- Convert rate (mm/hr) to **total monthly precipitation (mm/month)** using hours-per-month coefficients (accounts for leap years).
+- Compute for each month:
+  - Long-term **monthly mean** (`precipitaion_mean_m1`, ..., `precipitaion_mean_m12`)
+  - Long-term **monthly std. dev.** (`precipitaion_stdDev_m1`, ..., `precipitaion_stdDev_m12`)
+- Compute summary bands:
+  - **Seasonality** (`precipitaion_m_stdDev`) — std. dev. across the 12 monthly means
+  - **Percentile range** (`precipitaion_m_p1`, `precipitaion_m_p99`)
+- Clip to Brazil (user asset `users/vieiramesquita/BR_UF_2019`) and export to a GEE Asset.
 
-2.  **Long-Term Metrics**:
-    * The script iterates through the 12 calendar months.
-    * For each month, it calculates the **long-term mean** (`precipitaion_mean_mX`) and **long-term standard deviation** (`precipitaion_stdDev_mX`) across all years available in the GPM collection.
-    * **Seasonality Metrics**: It calculates additional bands to summarize yearly variation, such as the standard deviation across the 12 monthly means (`precipitaion_m_stdDev`), which is a proxy for **seasonality**.
+**Output**
+- Asset: `projects/ee-vieiramesquita/assets/EdafoZones/precipitation_metrics_edafoZones_br_v3`
 
-3.  **Output**: The final multi-band image (24 monthly bands plus summary bands for a total of 27 bands) is clipped to the Brazilian boundary and **exported as a GEE Asset**.
+**Example visualization**
+```javascript
+Map.addLayer(precip_metrics.select(11), precipitationVis);
+```
 
----
-
-## 2. `2_pca_over_precipitation_featurespace.js`
-
-The high dimensionality of the 27-band image is reduced using **PCA** to eliminate redundant information, reduce noise, and ensure that the clustering is performed on statistically independent (uncorrelated) variables.
-
-### Key Operations
-
-1.  **Preprocessing**: The input image is **mean-centered** by subtracting the global mean of each band across the study area. This is a required pre-processing step for PCA.
-
-2.  **Principal Component Analysis**:
-    * The `getPrincipalComponents` function performs the core PCA steps:
-        * Calculation of the **covariance matrix**.
-        * **Eigen analysis** to find eigenvalues and eigenvectors.
-    * The script calculates and prints the **percentage and cumulative variance explained** by each component.
-    * The mean-centered image is multiplied by the eigenvectors to create the new **Principal Component (PC) bands**.
-
-3.  **Output**: The image containing all PC bands, which are normalized by the standard deviation of each component, is **exported as a GEE Asset** for clustering.
+**Export settings**
+- Region: Brazil (bounding box of `BR_UF_2019`)
+- CRS: `EPSG:4326`
+- Scale: native GPM resolution
+- maxPixels: `1e13`
 
 ---
 
-## 3. `3_pca_kmeans_cluster_analysis.js`
+### 2️⃣ `2_pca_over_precipitation_featurespace.js`
 
-This script takes the dimension-reduced PCA image and applies unsupervised classification to group the landscape into homogeneous zones.
+**Purpose**  
+Perform Principal Component Analysis (PCA) on the precipitation feature image (from Step 1) to reduce dimensionality and extract dominant spatial patterns of precipitation variability.
 
-### Configuration Parameters
+**Key Steps**
+- Load precipitation metrics asset from Step 1.
+- Mean-center every band (necessary preprocessing for PCA).
+- Compute band-to-band covariance matrix (using `ee.Reducer.centeredCovariance()`).
+- Perform eigen decomposition to obtain eigenvalues and eigenvectors.
+- Compute percentage of variance explained by each principal component and cumulative variance.
+- Project the original data into PCA space to create normalized principal component bands (`pc1`, `pc2`, `pc3`, ...), normalized by the component standard deviations.
 
-| Variable | Value | Description |
-| :--- | :--- | :--- |
-| `nb_cluesters` | `14` | The predefined number of zones (climatic/edaphic units) to create. |
-| `nb_samples` | `25000` | The number of pixels randomly sampled for K-Means training. |
-| `smooth_radius` | `5` | Radius (in pixels) for the final smoothing filter. |
+**Visualization examples**
+```javascript
+Map.addLayer(pcImage, {bands:['pc3','pc2','pc1'], min: -2, max: 2}, 'PCA_3-2-1_COMP');
+Map.addLayer(pcImage, {bands:['pc1','pc3','pc5'], min: -2, max: 2}, 'PCA_1-3-5_COMP');
+```
 
-### Key Operations
+**Output**
+- Asset: `projects/ee-vieiramesquita/assets/EdafoZones/PCA_edafoZones_precip_27bands_br_v2`
 
-1.  **PC Selection**: The script creates two cluster maps for comparison based on the variance explained:
-    * **95% Variance**: Using the top 5 PCs (`pc1` to `pc5`).
-    * **99% Variance**: Using the top 13 PCs (`pc1` to `pc13`).
+**Export settings**
+- Region: Brazil
+- Scale: native GPM resolution
+- maxPixels: `1e13`
 
-2.  **K-Means Training and Classification**:
-    * The **Weka K-Means clusterer** is trained using the sampled training data for both the 95% and 99% PC sets.
-    * The trained clusterer is applied to the full image to assign a cluster ID (1-14) to every pixel.
+---
 
-3.  **Post-Processing**:
-    * A **focal mode filter** (`focalMode`) with a radius of 5 pixels and 1 iteration is applied to the cluster maps. This step removes "salt-and-pepper" noise to create more spatially coherent zones.
+### 3️⃣ `3_pca_kmeans_cluster_analysis.js`
 
-4.  **Export**: The raw and smoothed cluster images for both the 95% and 99% PC sets are **exported to Google Drive** (folder `edafoZones_br_v2`).
+**Purpose**  
+Use K-Means clustering on PCA-transformed data to produce edaphoclimatic/climatic zones for Brazil.
+
+**Main configurable parameters**
+| Parameter | Description | Default |
+|---|---:|---|
+| `nb_cluesters` | Number of clusters (climatic zones) | `14` |
+| `smooth_radius` | Radius for focal-mode smoothing (pixels) | `5` |
+| `nb_it` | Number of smoothing iterations | `1` |
+| `nb_samples` | Number of pixels sampled to train clusterer | `25000` |
+| `output_folder` | Google Drive folder name for exports | `"edafoZones_br_v2"` |
+
+**Key Steps**
+- Load PCA asset from Step 2.
+- Choose top PCs for clustering (examples provided: `bands_95` uses first 5 PCs ≈ 95% variance; `bands_99` uses first 13 PCs ≈ 99% variance).
+- Sample random pixels to build a training table for the clusterer.
+- Train `ee.Clusterer.wekaKMeans` with `nClusters = nb_cluesters`.
+- Classify the entire PCA image and add 1 to cluster IDs (`1..nb_cluesters`) for readability.
+- Apply focal-mode smoothing to reduce salt-and-pepper noise.
+- Visualize clusters (random visualizer) and export raw & smoothed cluster maps to Google Drive.
+
+**Example visualization**
+```javascript
+Map.addLayer(result.toByte().randomVisualizer().clip(region), {}, 'Clusters 95%');
+Map.addLayer(result_smoothing.toByte().randomVisualizer().clip(region), {}, 'Smoothed Clusters 99%');
+```
+
+**Exports**
+- Multiple PNG/TIFF exports to Google Drive with dynamically generated names, e.g.:
+  - `edafoZones_br_cluster_95v14c_PR`
+  - `edafoZones_br_cluster_99v_r5_circle_1it_14c_PR`
+
+**Export settings**
+- Folder: `edafoZones_br_v2`
+- Region: Brazil
+- Scale: ~11131.95 m (≈ native GPM resolution used in the scripts)
+- maxPixels: `1e13`
+
+---
+
+## 🧩 Data Sources
+
+| Dataset | Description | Provider / Location |
+|---|---|---|
+| `NASA/GPM_L3/IMERG_MONTHLY_V07` | Monthly precipitation rate (mm/hr) | NASA GPM (Earth Engine) |
+| `users/vieiramesquita/BR_UF_2019` | Brazilian state boundaries (used to clip region) | User asset in Earth Engine |
+
+---
+
+## 📦 Workflow Summary
+
+```mermaid
+flowchart LR
+    A[GPM IMERG Monthly Data] --> B[Generate Precipitation Metrics]
+    B --> C[Export: precipitation_metrics_edafoZones_br_v3]
+    C --> D[PCA on Precipitation Metrics]
+    D --> E[Export: PCA_edafoZones_precip_27bands_br_v2]
+    E --> F[K-Means Clustering]
+    F --> G[Export: Cluster Maps to Drive]
+```
+
+---
+
+## 🛠️ Requirements
+
+- Google Earth Engine account (sign up at https://earthengine.google.com if needed)
+- Access to the user asset `users/vieiramesquita/BR_UF_2019` (or replace with your own Brazil boundary)
+- Scripts executed in the **Earth Engine Code Editor** (`https://code.earthengine.google.com`)
+- Sufficient export quotas and Google Drive permissions for large exports
+
+---
+
+## 🚀 Getting Started (step-by-step)
+
+1. Clone or copy the three JavaScript files to your machine.
+2. Open the Earth Engine Code Editor: https://code.earthengine.google.com
+3. Create a new script and paste the contents of `1_generate_precipitation_featurespace.js`.  
+   - Run the script. Inspect the layers and check the Console for printed band names.
+   - Start the export task in the Tasks tab to create `precipitation_metrics_edafoZones_br_v3` (or modify the `assetId` to your project).
+4. After the precipitation asset is exported and available, open `2_pca_over_precipitation_featurespace.js`.
+   - Make sure the `ee.Image('projects/.../precipitation_metrics_edafoZones_br_v3')` path matches your exported asset.
+   - Run the script and start the PCA export task (to produce `PCA_edafoZones_precip_27bands_br_v2`).
+5. Once PCA asset is ready, open `3_pca_kmeans_cluster_analysis.js`.
+   - Check/adjust parameters (`nb_cluesters`, `nb_samples`, smoothing, `output_folder`) as needed.
+   - Run the script, inspect the clustering layers, and start the Drive export tasks in the Tasks tab.
+6. Download results from your Google Drive (or access exported assets in Earth Engine as needed).
+
+---
+
+## 📊 Expected Results
+
+- A multi-band precipitation metrics image summarizing long-term monthly means & variability across Brazil.
+- A PCA image (bands `pc1..pcN`) showing major precipitation variability axes.
+- Cluster maps (raw and smoothed) that partition Brazil into `nb_cluesters` edaphoclimatic zones.
+
+---
+
+## 🧾 Citation & Acknowledgements
+
+If you use these scripts or derived products in publications, please cite:
+- NASA GPM IMERG dataset and the Google Earth Engine platform.
+- Acknowledge that the Brazil boundary is a user asset (`users/vieiramesquita/BR_UF_2019`) unless you replace it.
+
+---
+
+## 📂 Repository Structure
+
+```
+├── 1_generate_precipitation_featurespace.js
+├── 2_pca_over_precipitation_featurespace.js
+├── 3_pca_kmeans_cluster_analysis.js
+└── README.md
+```
+
+---
+
+## 🧑‍💻 Author
+
+**Vinícius Mesquita**  
+Data & Environmental Analysis using Google Earth Engine
