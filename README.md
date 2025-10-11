@@ -1,4 +1,4 @@
-# 🌧️ Precipitation Feature Space and Climatic Zone Analysis (Google Earth Engine)
+# 🌧️ Precipitation Feature Space and Climatic Zone Analysis
 
 This repository contains a set of Google Earth Engine (GEE) scripts to process precipitation data, perform Principal Component Analysis (PCA), and classify Brazil into climatic (edaphoclimatic) zones using K-Means clustering.
 
