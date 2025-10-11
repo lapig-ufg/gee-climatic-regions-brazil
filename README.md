@@ -11,6 +11,8 @@ The workflow uses the **NASA GPM IMERG V7 monthly precipitation** product as its
 
 ---
 
+![GPM/PCA/CLUSTER](top.png)
+
 ## 🧭 Overview of Scripts
 
 ### 1️⃣ `1_generate_precipitation_featurespace.js`
